@@ -11,6 +11,9 @@ vendor/
 # Offline roadnetwork data cache (downloaded by setup_update.bat)
 data/
 
+# Local offline TTS models (downloaded by setup_update.bat or TUI)
+models/
+
 # Portable runtime cache (Bun fallback)
 .runtime/
 

@@ -2,10 +2,11 @@
 <#
 .SYNOPSIS
     ets2BetterNavVoice 首次安装 / 一键更新脚本 (Windows)
-    - 自动创建 .venv 并安装 Python 依赖
+    - 自动创建 .venv 并安装 Python 依赖（含内置离线 TTS 引擎 sherpa-onnx 与音频播放依赖）
     - 自动探测系统 Node.js (兼容 nvm) 并本地安装 tsx，否则自动下载便携版 Bun 到 .runtime/bun/
     - 拉取只读上游 TruckNav-Sim 到 vendor/TruckNav-Sim/ (支持无 Git 时 ZIP 回退)
     - 仅下载纯路网与城市/公司/货场离线数据到 data/ets2/ (跳过地图渲染瓦片)
+    - 可选预下载默认离线中文语音包 (vits-melo-tts-zh_en) 到 models/tts/
     - 辅助部署欧卡 2 scs-telemetry.dll 插件
 #>
 
@@ -25,6 +26,7 @@ $RuntimeDir = Join-Path $ProjectRoot ".runtime"
 $VendorDir = Join-Path $ProjectRoot "vendor\TruckNav-Sim"
 $BridgeDir = Join-Path $ProjectRoot "bridge"
 $DataDir = Join-Path $ProjectRoot "data\ets2"
+$ModelsTtsDir = Join-Path $ProjectRoot "models\tts"
 
 function Write-Step([string]$Msg) {
     Write-Host ""
@@ -47,18 +49,18 @@ function Ensure-Dir([string]$Path) {
     }
 }
 
-function Download-File([string]$Url, [string]$OutFile) {
+function Download-File([string]$Url, [string]$OutFile, [int]$TimeoutSec = 120) {
     Ensure-Dir (Split-Path -Parent $OutFile)
     $tmp = "$OutFile.part"
     if (Test-Path $tmp) { Remove-Item $tmp -Force }
-    Invoke-WebRequest -Uri $Url -OutFile $tmp -UseBasicParsing -TimeoutSec 120
+    Invoke-WebRequest -Uri $Url -OutFile $tmp -UseBasicParsing -TimeoutSec $TimeoutSec
     Move-Item -Path $tmp -Destination $OutFile -Force
 }
 
 # =====================================================================
 # 1. Python 虚拟环境 (.venv)
 # =====================================================================
-Write-Step "1/6 配置 Python 虚拟环境 (.venv)"
+Write-Step "1/7 配置 Python 虚拟环境 (.venv)"
 
 $PythonCmd = $null
 if (Get-Command python -ErrorAction SilentlyContinue) {
@@ -80,7 +82,7 @@ if (-not (Test-Path $VenvPython)) {
     if ($LASTEXITCODE -ne 0) { throw "创建 .venv 失败。" }
 }
 
-Write-Host "正在安装/更新 Python 依赖..."
+Write-Host "正在安装/更新 Python 依赖（含 sherpa-onnx 离线语音与音频播放依赖）..."
 & $VenvPython -m pip install --upgrade pip --quiet
 & $VenvPython -m pip install -r (Join-Path $ProjectRoot "requirements.txt")
 if ($LASTEXITCODE -ne 0) { throw "pip 安装 Python 依赖失败。" }
@@ -89,7 +91,7 @@ Write-Ok "Python 虚拟环境就绪 ($VenvPython)"
 # =====================================================================
 # 2. 上游只读仓库同步 (vendor/TruckNav-Sim/)
 # =====================================================================
-Write-Step "2/6 同步上游只读依赖 (vendor/TruckNav-Sim/)"
+Write-Step "2/7 同步上游只读依赖 (vendor/TruckNav-Sim/)"
 
 Ensure-Dir (Join-Path $ProjectRoot "vendor")
 $UpstreamRepo = "https://github.com/Rares-Muntean/TruckNav-Sim.git"
@@ -135,7 +137,7 @@ if ($HasGit) {
 # =====================================================================
 # 3. TS 运行时探测与绿色回退 (Node + tsx 或 Local Bun)
 # =====================================================================
-Write-Step "3/6 探测 TypeScript 运行时 & 安装无头算路桥最小依赖"
+Write-Step "3/7 探测 TypeScript 运行时 & 安装无头算路桥最小依赖"
 
 $NodeCmd = Get-Command node -ErrorAction SilentlyContinue
 $NpmCmd = Get-Command npm -ErrorAction SilentlyContinue
@@ -193,7 +195,7 @@ if ($NodeCmd -and $NpmCmd) {
 # =====================================================================
 # 4. 离线纯路网数据包下载 (跳过数百 MB 地图渲染瓦片)
 # =====================================================================
-Write-Step "4/6 下载 ETS2 离线纯路网数据包 (data/ets2/)"
+Write-Step "4/7 下载 ETS2 离线纯路网数据包 (data/ets2/)"
 
 Ensure-Dir (Join-Path $DataDir "roadnetwork")
 Ensure-Dir (Join-Path $DataDir "map-data")
@@ -275,7 +277,7 @@ if (-not $NeedDownload) {
         foreach ($u in $ZipUrls) {
             try {
                 Write-Host "正在下载 ETS2 数据包: $u ..."
-                Download-File -Url $u -OutFile $TmpDataZip
+                Download-File -Url $u -OutFile $TmpDataZip -TimeoutSec 300
                 $Downloaded = $true
                 break
             } catch {
@@ -320,7 +322,7 @@ if (-not $NeedDownload) {
 # =====================================================================
 # 5. 初始化 config.json
 # =====================================================================
-Write-Step "5/6 检查默认配置文件 (config.json)"
+Write-Step "5/7 检查默认配置文件 (config.json)"
 $ConfigPath = Join-Path $ProjectRoot "config.json"
 $ExampleConfigPath = Join-Path $ProjectRoot "config.example.json"
 if (-not (Test-Path $ConfigPath) -and (Test-Path $ExampleConfigPath)) {
@@ -331,9 +333,88 @@ if (-not (Test-Path $ConfigPath) -and (Test-Path $ExampleConfigPath)) {
 }
 
 # =====================================================================
-# 6. 欧卡 2 遥测插件 (scs-telemetry.dll) 部署辅助
+# 6. 可选预下载默认 sherpa-onnx 离线中文语音包 (models/tts/)
 # =====================================================================
-Write-Step "6/6 欧卡 2 遥测插件部署辅助 (scs-telemetry.dll)"
+Write-Step "6/7 离线中文语音包预下载 (sherpa-onnx -> models/tts/)"
+
+Ensure-Dir $ModelsTtsDir
+$DefaultModelId = "vits-melo-tts-zh_en"
+$DefaultModelDir = Join-Path $ModelsTtsDir $DefaultModelId
+$DefaultModelInstalled = $false
+if (Test-Path $DefaultModelDir) {
+    $onnxFiles = Get-ChildItem -Path $DefaultModelDir -Filter "*.onnx" -Recurse -ErrorAction SilentlyContinue
+    if ($onnxFiles -and $onnxFiles.Count -gt 0) {
+        $DefaultModelInstalled = $true
+    }
+}
+
+if ($DefaultModelInstalled) {
+    Write-Ok "检测到默认离线语音包 $DefaultModelId 已安装，跳过重复下载。"
+} else {
+    Write-Host "内置离线语音引擎 sherpa-onnx 支持纯 CPU 零显存本地合成，推荐预下载默认中文女声包："
+    Write-Host "  名称: $DefaultModelId (MeloTTS 中英女声，约 160 MB)" -ForegroundColor Gray
+    Write-Host "  跳过也不影响使用，稍后可随时在 TUI 内按 [S] 打开「设置 -> 语音管理」一键下载或切换系统 TTS。" -ForegroundColor Gray
+    $dlAns = Read-Host "是否现在预下载默认离线语音包 $DefaultModelId ? [Y/n]"
+    if ([string]::IsNullOrWhiteSpace($dlAns) -or $dlAns -match '^[Yy]') {
+        $OfficialUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$DefaultModelId.tar.bz2"
+        $MirrorPrefix = ""
+        try {
+            if (Test-Path $ConfigPath) {
+                $cfgObj = Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($cfgObj.sherpa_tts -and $cfgObj.sherpa_tts.github_mirror_prefix) {
+                    $MirrorPrefix = [string]$cfgObj.sherpa_tts.github_mirror_prefix
+                }
+            }
+        } catch {}
+
+        if ([string]::IsNullOrWhiteSpace($MirrorPrefix)) {
+            $userMirror = Read-Host "可选 GitHub 镜像前缀（例如 https://ghfast.top/ ，直接回车使用官方源）"
+            if (-not [string]::IsNullOrWhiteSpace($userMirror)) {
+                $MirrorPrefix = $userMirror.Trim()
+            }
+        }
+
+        $ModelUrl = $OfficialUrl
+        if (-not [string]::IsNullOrWhiteSpace($MirrorPrefix)) {
+            if (-not $MirrorPrefix.EndsWith("/")) { $MirrorPrefix = "$MirrorPrefix/" }
+            $ModelUrl = "$MirrorPrefix$OfficialUrl"
+        }
+
+        Ensure-Dir $RuntimeDir
+        $TmpTar = Join-Path $RuntimeDir "$DefaultModelId.tar.bz2"
+        try {
+            Write-Host "正在下载离线语音包: $ModelUrl ..."
+            Download-File -Url $ModelUrl -OutFile $TmpTar -TimeoutSec 600
+            Write-Host "正在解压语音包到 models/tts/ ..."
+            $PyExtract = @"
+import os, sys, tarfile
+tar_path, dest_dir = sys.argv[1], sys.argv[2]
+dest_real = os.path.realpath(dest_dir)
+with tarfile.open(tar_path, 'r:bz2') as tf:
+    for m in tf.getmembers():
+        target = os.path.realpath(os.path.join(dest_dir, m.name))
+        if not (target == dest_real or target.startswith(dest_real + os.sep)):
+            raise RuntimeError(f'Unsafe path in archive: {m.name}')
+    tf.extractall(dest_dir)
+"@
+            & $VenvPython -c $PyExtract $TmpTar $ModelsTtsDir
+            if ($LASTEXITCODE -ne 0) { throw "解压 $DefaultModelId.tar.bz2 失败。" }
+            Write-Ok "默认离线语音包 $DefaultModelId 已安装完成！首次启动即可离线语音导航。"
+        } catch {
+            Write-Warn "离线语音包预下载/解压未完成：$($_.Exception.Message)"
+            Write-Warn "不影响安装，稍后可在 TUI 中按 [S] -> 语音管理 配置镜像并重试下载。"
+        } finally {
+            Remove-Item $TmpTar -Force -ErrorAction SilentlyContinue
+        }
+    } else {
+        Write-Warn "已跳过默认语音包预下载，稍后可在 TUI 按 [S] -> 语音管理 一键下载。"
+    }
+}
+
+# =====================================================================
+# 7. 欧卡 2 遥测插件 (scs-telemetry.dll) 部署辅助
+# =====================================================================
+Write-Step "7/7 欧卡 2 遥测插件部署辅助 (scs-telemetry.dll)"
 
 $SourceDll = Join-Path $VendorDir "electron\bin\scs-telemetry.dll"
 if (-not (Test-Path $SourceDll)) {

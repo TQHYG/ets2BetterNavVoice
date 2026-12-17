@@ -35,15 +35,17 @@ class HttpTTSEngine(BaseTTSEngine):
         self.response_format = response_format
         self.timeout_sec = float(timeout_sec)
 
-    def speak(
+    def cache_identity(self) -> tuple[str, str]:
+        return self.model or "http", self.voice or "default"
+
+    def synthesize(
         self,
         prompt: VoicePrompt,
         volume: float,
         rate: float,
-        stop_event: threading.Event,
-    ) -> bool:
-        if stop_event.is_set() or not self.url:
-            return False
+    ) -> bytes | None:
+        if not self.url:
+            return None
 
         headers = {"Content-Type": "application/json"}
         if self.api_key:
@@ -61,10 +63,20 @@ class HttpTTSEngine(BaseTTSEngine):
             with httpx.Client(timeout=self.timeout_sec) as client:
                 resp = client.post(self.url, json=payload, headers=headers)
                 resp.raise_for_status()
-                audio_bytes = resp.content
+                return resp.content if resp.content else None
         except Exception:
-            return False
+            return None
 
+    def speak(
+        self,
+        prompt: VoicePrompt,
+        volume: float,
+        rate: float,
+        stop_event: threading.Event,
+    ) -> bool:
+        if stop_event.is_set():
+            return False
+        audio_bytes = self.synthesize(prompt, volume=volume, rate=rate)
         if not audio_bytes or stop_event.is_set():
             return False
         return self.player.play_bytes(audio_bytes, volume=volume, stop_event=stop_event)

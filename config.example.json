@@ -1,5 +1,5 @@
 {
-  "tts_engine": "sapi",
+  "tts_engine": "sherpa",
   "verbosity": "detailed",
   "volume": 0.9,
   "rate": 1.0,
@@ -7,8 +7,21 @@
   "route_mode": "best",
   "telemetry_ws_url": "ws://127.0.0.1:30001",
   "bridge_interval_ms": 200,
+  "sherpa_tts": {
+    "models_dir": "models/tts",
+    "model_id": "vits-melo-tts-zh_en",
+    "sid": 0,
+    "num_threads": 2,
+    "github_mirror_prefix": ""
+  },
+  "tts_cache": {
+    "enabled": true,
+    "directory": ".tts_cache",
+    "max_entries": 500
+  },
   "edge_tts": {
-    "voice": "zh-CN-XiaoxiaoNeural"
+    "voice": "zh-CN-XiaoxiaoNeural",
+    "timeout_sec": 6.0
   },
   "sapi_tts": {
     "voice_hint": "Chinese"
@@ -24,7 +37,7 @@
   "voice_pack": {
     "enabled": false,
     "directory": "voice_packs/default",
-    "fallback_engine": "sapi"
+    "fallback_engine": "sherpa"
   },
   "alerts": {
     "overspeed_tolerance_kmh": 5,

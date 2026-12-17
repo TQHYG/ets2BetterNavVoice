@@ -21,7 +21,7 @@ TurnType = Literal[
 ]
 
 VerbosityLevel = Literal["concise", "standard", "detailed"]
-TTSEngineName = Literal["sapi", "edge", "http", "voice_pack"]
+TTSEngineName = Literal["sherpa", "sapi", "edge", "http", "voice_pack"]
 
 
 @dataclass

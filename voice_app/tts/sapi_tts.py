@@ -13,18 +13,28 @@ from .base import BaseTTSEngine
 SVS_FLAGS_ASYNC = 1
 SVS_PURGE_BEFORE_SPEAK = 2
 
+SAPI_VOICE_HINTS: tuple[str, ...] = ("Chinese", "Huihui", "Yaoyao", "Kangkang")
+
 
 class SapiTTSEngine(BaseTTSEngine):
     """Offline zero-latency Windows SAPI5/OneCore TTS backend."""
 
     name = "sapi"
-    display_name = "Windows SAPI5 (离线)"
+    display_name = "Windows SAPI5 (系统离线)"
 
     def __init__(self, voice_hint: str = "Chinese") -> None:
         self.voice_hint = voice_hint
         self._voice: Any = None
         self._com_initialized = False
         self._lock = threading.Lock()
+
+    def cache_identity(self) -> tuple[str, str]:
+        return "sapi5", self.voice_hint or "Chinese"
+
+    def set_voice_hint(self, hint: str) -> None:
+        self.voice_hint = hint
+        if self._voice is not None:
+            self._select_chinese_voice(self._voice)
 
     def _ensure_voice(self) -> Any:
         if sys.platform != "win32":
@@ -75,7 +85,6 @@ class SapiTTSEngine(BaseTTSEngine):
         if voice is not None:
             return self._speak_win32_sapi(voice, prompt.text, volume, rate, stop_event)
 
-        # Fallback: pyttsx3 if win32com unavailable
         return self._speak_pyttsx3(prompt.text, volume, rate, stop_event)
 
     def _speak_win32_sapi(
@@ -89,16 +98,13 @@ class SapiTTSEngine(BaseTTSEngine):
         try:
             with self._lock:
                 voice.Volume = max(0, min(100, int(round(volume * 100))))
-                # SAPI rate is -10..10 (0 is normal ~1.0x)
                 sapi_rate = max(-10, min(10, int(round((rate - 1.0) * 10))))
                 voice.Rate = sapi_rate
                 voice.Speak(text, SVS_FLAGS_ASYNC | SVS_PURGE_BEFORE_SPEAK)
 
             while not stop_event.is_set():
-                # WaitUntilDone(40ms) returns True when finished
                 if voice.WaitUntilDone(40):
                     return True
-            # Interrupted -> purge immediately
             with self._lock:
                 voice.Speak("", SVS_FLAGS_ASYNC | SVS_PURGE_BEFORE_SPEAK)
             return False
@@ -122,7 +128,6 @@ class SapiTTSEngine(BaseTTSEngine):
             engine.runAndWait()
             return not stop_event.is_set()
         except Exception:
-            # Non-Windows headless test fallback: simulate brief non-blocking speak
             time.sleep(0.05)
             return not stop_event.is_set()
 

@@ -32,7 +32,8 @@ class TestConfigAndVoicePack(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "config.json"
             cfg = AppConfig(cfg_path)
-            self.assertEqual(cfg.data["tts_engine"], "sapi")
+            self.assertEqual(cfg.data["tts_engine"], "sherpa")
+            self.assertEqual(cfg.cycle_tts_engine(), "sapi")
             self.assertEqual(cfg.cycle_tts_engine(), "edge")
             self.assertEqual(cfg.cycle_verbosity(), "concise")
             self.assertEqual(cfg.adjust_volume(-0.2), 0.7)
