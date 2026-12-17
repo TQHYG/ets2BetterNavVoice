@@ -1,0 +1,14 @@
+{
+  "name": "ets2-better-nav-voice-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Headless TypeScript routing bridge for ets2BetterNavVoice using read-only upstream TruckNav-Sim modules",
+  "type": "module",
+  "dependencies": {
+    "@turf/turf": "^7.2.0",
+    "any-ascii": "^0.3.2",
+    "proj4": "^2.15.0",
+    "rbush": "^4.0.1",
+    "ws": "^8.18.0"
+  }
+}

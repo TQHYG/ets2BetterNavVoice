@@ -1,0 +1,27 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Upstream read-only dependency (synced by setup_update.bat)
+vendor/
+
+# Offline roadnetwork data cache (downloaded by setup_update.bat)
+data/
+
+# Portable runtime cache (Bun fallback)
+.runtime/
+
+# Bridge node_modules
+bridge/node_modules/
+bridge/package-lock.json
+bridge/bun.lockb
+bridge/bun.lock
+
+# User local configuration & logs
+config.json
+*.log
+.tts_cache/
+tmp/

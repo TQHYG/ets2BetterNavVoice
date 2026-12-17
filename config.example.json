@@ -1,0 +1,38 @@
+{
+  "tts_engine": "sapi",
+  "verbosity": "detailed",
+  "volume": 0.9,
+  "rate": 1.0,
+  "muted": false,
+  "route_mode": "best",
+  "telemetry_ws_url": "ws://127.0.0.1:30001",
+  "bridge_interval_ms": 200,
+  "edge_tts": {
+    "voice": "zh-CN-XiaoxiaoNeural"
+  },
+  "sapi_tts": {
+    "voice_hint": "Chinese"
+  },
+  "http_tts": {
+    "url": "http://127.0.0.1:8880/v1/audio/speech",
+    "api_key": "",
+    "model": "kokoro",
+    "voice": "zf_xiaoxiao",
+    "response_format": "wav",
+    "timeout_sec": 10.0
+  },
+  "voice_pack": {
+    "enabled": false,
+    "directory": "voice_packs/default",
+    "fallback_engine": "sapi"
+  },
+  "alerts": {
+    "overspeed_tolerance_kmh": 5,
+    "overspeed_cooldown_sec": 25,
+    "low_fuel_percent": 15,
+    "low_fuel_range_km": 150,
+    "fatigue_warning_minutes": 90,
+    "long_straight_min_meters": 2000,
+    "chained_turn_gap_meters": 250
+  }
+}
