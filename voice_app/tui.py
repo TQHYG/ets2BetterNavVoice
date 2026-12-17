@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from dataclasses import dataclass
 
 from rich.layout import Layout
@@ -39,6 +40,16 @@ class SettingsUIState:
     voice_cursor: int = 0
 
 
+def _win_wait_char(msvcrt_mod: object, timeout_sec: float = 0.015) -> str | None:
+    """Poll msvcrt.kbhit() briefly for multi-byte VT escape sequences on Windows Terminal."""
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
+        if msvcrt_mod.kbhit():  # type: ignore[attr-defined]
+            return msvcrt_mod.getwch()  # type: ignore[attr-defined]
+        time.sleep(0.001)
+    return None
+
+
 def read_key_nonblocking() -> str | None:
     """Read a single keypress without blocking; normalizes arrows/Enter/Esc/Tab."""
     if sys.platform == "win32":
@@ -47,20 +58,43 @@ def read_key_nonblocking() -> str | None:
         if not msvcrt.kbhit():
             return None
         ch = msvcrt.getwch()
+        # Standard Windows extended key prefix (\x00 or \xe0): always read scan code directly
         if ch in ("\x00", "\xe0"):
-            if msvcrt.kbhit():
-                code = msvcrt.getwch()
-                return {
-                    "H": "UP",
-                    "P": "DOWN",
-                    "K": "LEFT",
-                    "M": "RIGHT",
-                    "S": "DEL",
-                }.get(code)
-            return None
+            code = msvcrt.getwch()
+            return {
+                "H": "UP",
+                "P": "DOWN",
+                "K": "LEFT",
+                "M": "RIGHT",
+                "S": "DEL",
+            }.get(code)
         if ch in ("\r", "\n"):
             return "ENTER"
         if ch == "\x1b":
+            # Windows Terminal / ConPTY may emit VT100 escape sequences (e.g. \x1b[A, \x1bOA)
+            nxt = _win_wait_char(msvcrt, 0.015)
+            if nxt is None:
+                return "ESC"
+            if nxt in ("[", "O"):
+                seq = ""
+                for _ in range(6):
+                    c = _win_wait_char(msvcrt, 0.01)
+                    if c is None:
+                        break
+                    seq += c
+                    if c.isalpha() or c == "~":
+                        break
+                if seq.endswith("A"):
+                    return "UP"
+                if seq.endswith("B"):
+                    return "DOWN"
+                if seq.endswith("C"):
+                    return "RIGHT"
+                if seq.endswith("D"):
+                    return "LEFT"
+                if seq in ("3~",):
+                    return "DEL"
+                return None
             return "ESC"
         if ch == "\t":
             return "TAB"

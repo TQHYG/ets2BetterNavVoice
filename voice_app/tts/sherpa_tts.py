@@ -132,53 +132,62 @@ class SherpaOnnxTTSEngine(BaseTTSEngine):
                 self.last_error = f"模型目录无效: {spec.local_dir}"
                 return None
 
-            try:
-                if files["arch"] == "kokoro":
-                    model_cfg = sherpa_onnx.OfflineTtsModelConfig(
-                        kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(
-                            model=str(files["model"]),
-                            voices=str(files["voices"]),
-                            tokens=str(files["tokens"]),
-                            data_dir=str(files["data_dir"]),
-                            dict_dir=str(files["dict_dir"]),
-                            lexicon=str(files["lexicon"]),
-                        ),
-                        provider="cpu",
-                        num_threads=self.num_threads,
-                        debug=False,
-                    )
-                else:
-                    model_cfg = sherpa_onnx.OfflineTtsModelConfig(
-                        vits=sherpa_onnx.OfflineTtsVitsModelConfig(
-                            model=str(files["model"]),
-                            lexicon=str(files["lexicon"]),
-                            tokens=str(files["tokens"]),
-                            data_dir=str(files["data_dir"]),
-                            dict_dir=str(files["dict_dir"]),
-                        ),
-                        provider="cpu",
-                        num_threads=self.num_threads,
-                        debug=False,
-                    )
+            candidates = list(files.get("model_candidates") or [str(files["model"])])
+            last_exc: Exception | None = None
+            for model_path in candidates:
+                try:
+                    if files["arch"] == "kokoro":
+                        model_cfg = sherpa_onnx.OfflineTtsModelConfig(
+                            kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(
+                                model=str(model_path),
+                                voices=str(files["voices"]),
+                                tokens=str(files["tokens"]),
+                                data_dir=str(files["data_dir"]),
+                                dict_dir=str(files["dict_dir"]),
+                                lexicon=str(files["lexicon"]),
+                            ),
+                            provider="cpu",
+                            num_threads=self.num_threads,
+                            debug=False,
+                        )
+                    else:
+                        model_cfg = sherpa_onnx.OfflineTtsModelConfig(
+                            vits=sherpa_onnx.OfflineTtsVitsModelConfig(
+                                model=str(model_path),
+                                lexicon=str(files["lexicon"]),
+                                tokens=str(files["tokens"]),
+                                data_dir=str(files["data_dir"]),
+                                dict_dir=str(files["dict_dir"]),
+                            ),
+                            provider="cpu",
+                            num_threads=self.num_threads,
+                            debug=False,
+                        )
 
-                tts_cfg = sherpa_onnx.OfflineTtsConfig(
-                    model=model_cfg,
-                    rule_fsts=str(files.get("rule_fsts", "")),
-                    max_num_sentences=1,
-                )
-                if not tts_cfg.validate():
-                    self.last_error = f"sherpa-onnx 配置校验失败: {target_id}"
-                    return None
+                    tts_cfg = sherpa_onnx.OfflineTtsConfig(
+                        model=model_cfg,
+                        rule_fsts=str(files.get("rule_fsts", "")),
+                        max_num_sentences=1,
+                    )
+                    if not tts_cfg.validate():
+                        last_exc = RuntimeError(f"sherpa-onnx 配置校验失败: {target_id}")
+                        continue
 
-                self._tts = sherpa_onnx.OfflineTts(tts_cfg)
-                self._loaded_key = desired_key
-                self.last_error = ""
-                return self._tts
-            except Exception as exc:
-                self.last_error = f"加载模型失败: {exc}"
-                self._tts = None
-                self._loaded_key = None
-                return None
+                    self._tts = sherpa_onnx.OfflineTts(tts_cfg)
+                    self._loaded_key = desired_key
+                    self.last_error = ""
+                    return self._tts
+                except Exception as exc:
+                    last_exc = exc
+                    continue
+
+            err_detail = str(last_exc) if last_exc else "未知错误"
+            if "Protobuf parsing failed" in err_detail:
+                err_detail += "（模型文件损坏或下载不完整，请按 X 删除后按 D 重新下载）"
+            self.last_error = f"加载模型失败: {err_detail}"
+            self._tts = None
+            self._loaded_key = None
+            return None
 
     def cache_identity(self) -> tuple[str, str]:
         return self.model_id, f"sid{self.sid}"

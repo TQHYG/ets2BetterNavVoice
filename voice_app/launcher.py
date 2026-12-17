@@ -377,49 +377,59 @@ class NavVoiceApp:
                     refresh_per_second=6,
                     auto_refresh=False,
                 ) as live:
+                    last_render = 0.0
                     while self._running:
-                        key = read_key_nonblocking()
-                        if key is not None:
+                        handled_input = False
+                        while True:
+                            key = read_key_nonblocking()
+                            if key is None:
+                                break
+                            handled_input = True
                             if not self._handle_key(key):
                                 self._running = False
                                 break
+                        if not self._running:
+                            break
 
-                        toast = (
-                            self._status_toast
-                            if time.monotonic() < self._toast_until
-                            else ""
-                        )
-                        with self._snap_lock:
-                            snap = self._snapshot
+                        now = time.monotonic()
+                        if handled_input or (now - last_render) >= 0.15:
+                            last_render = now
+                            toast = (
+                                self._status_toast
+                                if now < self._toast_until
+                                else ""
+                            )
+                            with self._snap_lock:
+                                snap = self._snapshot
 
-                        if self.settings_ui.open:
-                            layout = build_settings_view(
-                                snap=snap,
-                                config=self.config,
-                                tts=self.tts,
-                                ui_state=self.settings_ui,
-                                telemetry_alive=self.proc_mgr.is_telemetry_alive(),
-                                telemetry_status=self.proc_mgr.telemetry_status,
-                                bridge_alive=self.proc_mgr.is_bridge_alive(),
-                                bridge_status=self.proc_mgr.bridge_status,
-                                ts_runtime_label=self.proc_mgr.ts_runtime.label,
-                                status_toast=toast,
-                            )
-                        else:
-                            layout = build_dashboard(
-                                snap=snap,
-                                config=self.config,
-                                telemetry_alive=self.proc_mgr.is_telemetry_alive(),
-                                telemetry_status=self.proc_mgr.telemetry_status,
-                                bridge_alive=self.proc_mgr.is_bridge_alive(),
-                                bridge_status=self.proc_mgr.bridge_status,
-                                ts_runtime_label=self.proc_mgr.ts_runtime.label,
-                                tts_summary=self.tts.active_voice_summary(),
-                                recent_spoken=list(self.tts.history),
-                                status_toast=toast,
-                            )
-                        live.update(layout, refresh=True)
-                        time.sleep(0.12)
+                            if self.settings_ui.open:
+                                layout = build_settings_view(
+                                    snap=snap,
+                                    config=self.config,
+                                    tts=self.tts,
+                                    ui_state=self.settings_ui,
+                                    telemetry_alive=self.proc_mgr.is_telemetry_alive(),
+                                    telemetry_status=self.proc_mgr.telemetry_status,
+                                    bridge_alive=self.proc_mgr.is_bridge_alive(),
+                                    bridge_status=self.proc_mgr.bridge_status,
+                                    ts_runtime_label=self.proc_mgr.ts_runtime.label,
+                                    status_toast=toast,
+                                )
+                            else:
+                                layout = build_dashboard(
+                                    snap=snap,
+                                    config=self.config,
+                                    telemetry_alive=self.proc_mgr.is_telemetry_alive(),
+                                    telemetry_status=self.proc_mgr.telemetry_status,
+                                    bridge_alive=self.proc_mgr.is_bridge_alive(),
+                                    bridge_status=self.proc_mgr.bridge_status,
+                                    ts_runtime_label=self.proc_mgr.ts_runtime.label,
+                                    tts_summary=self.tts.active_voice_summary(),
+                                    recent_spoken=list(self.tts.history),
+                                    status_toast=toast,
+                                )
+                            live.update(layout, refresh=True)
+                        time.sleep(0.02)
         except KeyboardInterrupt:
             pass
         finally:

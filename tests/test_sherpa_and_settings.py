@@ -262,5 +262,71 @@ class TestTUISettingsAndPersistence(unittest.TestCase):
                     console.print(layout_set)
 
 
+
+
+class TestModelPriorityAndWindowsKeys(unittest.TestCase):
+    def test_prefers_model_onnx_over_int8_and_skips_lfs_stub(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            m_dir = Path(tmp) / "vits-melo-tts-zh_en"
+            m_dir.mkdir()
+            (m_dir / "tokens.txt").write_text("a 0\n", encoding="utf-8")
+            (m_dir / "model.int8.onnx").write_bytes(b"int8-data")
+            (m_dir / "model.onnx").write_bytes(b"fp32-data")
+
+            resolved = resolve_model_files(m_dir)
+            self.assertIsNotNone(resolved)
+            self.assertTrue(str(resolved["model"]).endswith("model.onnx"))  # type: ignore[index]
+            cands = resolved["model_candidates"]  # type: ignore[index]
+            self.assertEqual(len(cands), 2)
+            self.assertTrue(cands[0].endswith("model.onnx"))
+            self.assertTrue(cands[1].endswith("model.int8.onnx"))
+
+            # If model.onnx is a Git LFS pointer stub, it is rejected and int8 is used
+            (m_dir / "model.onnx").write_bytes(
+                b"version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 123\n"
+            )
+            resolved2 = resolve_model_files(m_dir)
+            self.assertIsNotNone(resolved2)
+            self.assertTrue(str(resolved2["model"]).endswith("model.int8.onnx"))  # type: ignore[index]
+
+    def test_win32_arrow_keys_extended_and_vt100(self) -> None:
+        import sys
+        import types
+        from voice_app.tui import read_key_nonblocking
+
+        class _FakeMsvcrt:
+            def __init__(self, seq: list[tuple[bool, str | None]]) -> None:
+                # Each entry is (kbhit_result, char_if_getwch_called)
+                self._kbhits = [k for k, _ in seq]
+                self._chars = [c for _, c in seq if c is not None]
+
+            def kbhit(self) -> bool:
+                return self._kbhits.pop(0) if self._kbhits else False
+
+            def getwch(self) -> str:
+                return self._chars.pop(0)
+
+        # Case 1: \xe0 + H where kbhit() returns False between prefix and scan code
+        fake1 = _FakeMsvcrt([(True, "\xe0"), (False, "H")])
+        with mock.patch.object(sys, "platform", "win32"), mock.patch.dict(
+            sys.modules, {"msvcrt": fake1}
+        ):
+            self.assertEqual(read_key_nonblocking(), "UP")
+
+        # Case 2: Windows Terminal VT100 \x1b[B -> DOWN
+        fake2 = _FakeMsvcrt([(True, "\x1b"), (True, "["), (True, "B")])
+        with mock.patch.object(sys, "platform", "win32"), mock.patch.dict(
+            sys.modules, {"msvcrt": fake2}
+        ):
+            self.assertEqual(read_key_nonblocking(), "DOWN")
+
+        # Case 3: Standalone ESC -> ESC
+        fake3 = _FakeMsvcrt([(True, "\x1b")])
+        with mock.patch.object(sys, "platform", "win32"), mock.patch.dict(
+            sys.modules, {"msvcrt": fake3}
+        ):
+            self.assertEqual(read_key_nonblocking(), "ESC")
+
+
 if __name__ == "__main__":
     unittest.main()

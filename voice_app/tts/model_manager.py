@@ -101,11 +101,47 @@ def build_download_url(archive: str, mirror_prefix: str = "") -> str:
     return f"{prefix}{official}"
 
 
+def _is_valid_onnx_file(path: Path) -> bool:
+    """Reject empty files, Git LFS pointer stubs, and HTML error pages."""
+    try:
+        if not path.is_file() or path.stat().st_size == 0:
+            return False
+        head = path.read_bytes()[:64]
+        if head.startswith(b"version https://git-lfs.github.com"):
+            return False
+        stripped = head.lstrip()
+        if stripped.startswith((b"<html", b"<!DOCTYPE", b"<!doctype")):
+            return False
+        return True
+    except OSError:
+        return False
+
+
+def _ordered_onnx_candidates(model_dir: Path) -> list[Path]:
+    """Return valid .onnx files ordered by preference: model.onnx -> model.int8.onnx -> largest."""
+    valid = [p for p in model_dir.glob("*.onnx") if _is_valid_onnx_file(p)]
+
+    def _rank(p: Path) -> tuple[int, int, str]:
+        if p.name == "model.onnx":
+            tier = 0
+        elif p.name == "model.int8.onnx":
+            tier = 1
+        else:
+            tier = 2
+        try:
+            size = -p.stat().st_size
+        except OSError:
+            size = 0
+        return (tier, size, p.name)
+
+    return sorted(valid, key=_rank)
+
+
 def detect_model_arch(model_dir: Path) -> str | None:
     """Detect whether a directory contains a valid sherpa-onnx VITS or Kokoro model."""
     if not model_dir.is_dir():
         return None
-    onnx_files = list(model_dir.glob("*.onnx"))
+    onnx_files = _ordered_onnx_candidates(model_dir)
     tokens = model_dir / "tokens.txt"
     if not onnx_files or not tokens.is_file():
         return None
@@ -120,11 +156,10 @@ def resolve_model_files(model_dir: Path) -> dict[str, object] | None:
     if arch is None:
         return None
 
-    onnx_candidates = sorted(model_dir.glob("*.onnx"))
-    preferred_onnx = next(
-        (p for p in onnx_candidates if p.name in ("model.onnx", "model.int8.onnx")),
-        onnx_candidates[0],
-    )
+    onnx_candidates = _ordered_onnx_candidates(model_dir)
+    if not onnx_candidates:
+        return None
+    preferred_onnx = onnx_candidates[0]
 
     tokens = model_dir / "tokens.txt"
     dict_dir = model_dir / "dict"
@@ -137,6 +172,7 @@ def resolve_model_files(model_dir: Path) -> dict[str, object] | None:
         return {
             "arch": "kokoro",
             "model": str(preferred_onnx),
+            "model_candidates": [str(p) for p in onnx_candidates],
             "voices": str(model_dir / "voices.bin"),
             "tokens": str(tokens),
             "data_dir": str(data_dir) if data_dir.is_dir() else "",
@@ -149,6 +185,7 @@ def resolve_model_files(model_dir: Path) -> dict[str, object] | None:
     return {
         "arch": "vits",
         "model": str(preferred_onnx),
+        "model_candidates": [str(p) for p in onnx_candidates],
         "tokens": str(tokens),
         "lexicon": str(lexicon) if lexicon.is_file() else "",
         "data_dir": str(data_dir) if data_dir.is_dir() else "",
@@ -273,6 +310,11 @@ class SherpaModelManager:
                                 downloaded += len(chunk)
                                 with self._lock:
                                     self.download_state.downloaded_bytes = downloaded
+
+                        if total > 0 and downloaded < total:
+                            raise RuntimeError(
+                                f"下载中断不完整 ({downloaded}/{total} 字节)，请重试或切换镜像"
+                            )
 
                 with self._lock:
                     self.download_state.stage = "extracting"
